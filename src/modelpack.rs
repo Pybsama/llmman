@@ -572,6 +572,38 @@ fn split_suffix(name: &std::ffi::OsStr) -> anyhow::Result<Option<(u64, u64)>> {
     Ok(Some((idx, total)))
 }
 
+/// Checks that whenever `info` declares `key`, `extract` yields a typed value
+/// (otherwise failing with `non-{type_label}`) that matches the first value
+/// recorded in `expected_val`.
+fn check_shard_key<'a, T: PartialEq + std::fmt::Debug>(
+    expected_val: &mut Option<T>,
+    name: &std::ffi::OsStr,
+    info: &'a crate::gguf::Info,
+    key: &str,
+    type_label: &str,
+    extract: impl FnOnce(&'a crate::gguf::Value) -> Option<T>,
+) -> anyhow::Result<()> {
+    if let Some(val) = info.metadata.get(key) {
+        let Some(v) = extract(val) else {
+            return Err(shard_err(
+                name,
+                format_args!("header declares invalid non-{type_label} {key}"),
+            ));
+        };
+        match expected_val {
+            None => *expected_val = Some(v),
+            Some(prev) if *prev != v => {
+                return Err(shard_err(
+                    name,
+                    format_args!("header declares {key}={v:?}, expected {prev:?}"),
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// Validates and orders pre-parsed GGUF shard headers. When any shard declares
 /// `split.count` in `2..=MAX_SPLIT_SHARDS`, every shard must parse cleanly,
 /// declare an integer `split.no`, agree on `split.count`, match any
@@ -723,56 +755,31 @@ fn validate_and_order_gguf_shards<T: Ord>(
     let mut seen_tensors: std::collections::HashSet<&str> =
         std::collections::HashSet::with_capacity(tensor_cap);
 
-    let check_u64_key = |expected_val: &mut Option<u64>,
-                         name: &std::ffi::OsStr,
-                         info: &crate::gguf::Info,
-                         key: &str|
-     -> anyhow::Result<()> {
-        if let Some(val) = info.metadata.get(key) {
-            let Some(v) = val.as_u64() else {
-                return Err(shard_err(
-                    name,
-                    format_args!("header declares invalid non-integer {key}"),
-                ));
-            };
-            match *expected_val {
-                None => *expected_val = Some(v),
-                Some(prev) if prev != v => {
-                    return Err(shard_err(
-                        name,
-                        format_args!("header declares {key}={v}, expected {prev}"),
-                    ));
-                }
-                Some(_) => {}
-            }
-        }
-        Ok(())
-    };
-
     for (name, info, _) in slots.values() {
-        if let Some(val) = info.metadata.get("general.architecture") {
-            let Some(arch) = val.as_str() else {
-                return Err(shard_err(
-                    name,
-                    "header declares invalid non-string general.architecture",
-                ));
-            };
-            match expected_arch {
-                None => expected_arch = Some(arch),
-                Some(prev) if prev != arch => {
-                    return Err(shard_err(
-                        name,
-                        format_args!(
-                            "header declares general.architecture={arch:?}, expected {prev:?}"
-                        ),
-                    ));
-                }
-                Some(_) => {}
-            }
-        }
-
-        check_u64_key(&mut expected_file_type, name, info, "general.file_type")?;
-        check_u64_key(&mut expected_tensors, name, info, "split.tensors.count")?;
+        check_shard_key(
+            &mut expected_arch,
+            name,
+            info,
+            "general.architecture",
+            "string",
+            crate::gguf::Value::as_str,
+        )?;
+        check_shard_key(
+            &mut expected_file_type,
+            name,
+            info,
+            "general.file_type",
+            "integer",
+            crate::gguf::Value::as_u64,
+        )?;
+        check_shard_key(
+            &mut expected_tensors,
+            name,
+            info,
+            "split.tensors.count",
+            "integer",
+            crate::gguf::Value::as_u64,
+        )?;
 
         total_tensors = total_tensors
             .checked_add(info.tensor_count)
@@ -4447,6 +4454,39 @@ mod tests {
         assert!(
             format!("{err:#}").contains("non-string general.architecture"),
             "{err:#}"
+        );
+
+        // 4b. Secondary-shard disagreement when shard 0 omits `general.architecture`
+        // still anchors on the first declaring shard and rejects the conflicting shard.
+        let no_arch_s0 = raw(
+            &[("split.no", 0), ("split.count", 3)],
+            &[],
+            &[],
+            &["token_embd.weight"],
+        );
+        let llama_s1 = raw(
+            &[("split.no", 1), ("split.count", 3)],
+            &[("general.architecture", "llama")],
+            &[],
+            &["blk.0.weight"],
+        );
+        let qwen_s2 = raw(
+            &[("split.no", 2), ("split.count", 3)],
+            &[("general.architecture", "qwen3")],
+            &[],
+            &["output.weight"],
+        );
+        let err = check(&[
+            ("m-00001-of-00003.gguf", no_arch_s0),
+            ("m-00002-of-00003.gguf", llama_s1),
+            ("m-00003-of-00003.gguf", qwen_s2),
+        ])
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("m-00003-of-00003.gguf")
+                && msg.contains(r#"general.architecture="qwen3", expected "llama""#),
+            "{msg}"
         );
 
         // 5. Reject mismatched or non-integer `general.file_type`.
