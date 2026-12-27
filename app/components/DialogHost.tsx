@@ -12,6 +12,7 @@ import {
   subscribeDialogs,
   type OpenDialog,
 } from "@/lib/dialog";
+import { isComposing } from "@/lib/keyboard";
 import { font, radius, spacing, useTheme } from "@/lib/theme";
 
 export function DialogHost() {
@@ -31,6 +32,7 @@ function Dialog({ dialog }: { dialog: OpenDialog }) {
   useEffect(() => {
     if (typeof document === "undefined") return;
     const onKey = (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         resolveDialog(dialog.id, { button: cancelIndex(dialog), text: "" });

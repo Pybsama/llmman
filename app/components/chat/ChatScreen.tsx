@@ -44,6 +44,7 @@ import {
 import { errorText } from "@/lib/errorText";
 import { pickTextFiles, readTextFiles } from "@/lib/fileAttach";
 import { MAX_FILES, type AttachedFile } from "@/lib/files";
+import { isComposing } from "@/lib/keyboard";
 import { optionsFor, PLACEHOLDERS, type MediaKind } from "@/lib/media";
 import type { Modification } from "@/lib/modify";
 import { isAvailable } from "@/lib/modelName";
@@ -302,11 +303,12 @@ export function ChatScreen({
   // does when Settings says so, as in the web UI.
   const onKeyPress = (
     e: NativeSyntheticEvent<
-      TextInputKeyPressEvent["nativeEvent"] & { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }
+      TextInputKeyPressEvent["nativeEvent"] &
+        Partial<Pick<KeyboardEvent, "shiftKey" | "metaKey" | "ctrlKey" | "isComposing" | "keyCode">>
     >,
   ) => {
     const k = e.nativeEvent;
-    if (Platform.OS !== "web" || k.key !== "Enter") return;
+    if (Platform.OS !== "web" || k.key !== "Enter" || isComposing(k)) return;
     const mod = !!(k.metaKey || k.ctrlKey);
     if (prefs.sendWith === "mod-enter" ? !mod : k.shiftKey) return;
     e.preventDefault();

@@ -10,6 +10,7 @@ import { useEffect, useRef } from "react";
 import { requestDrawerToggle, useSidebar } from "@/components/shell/Header";
 import { anyRunning } from "@/lib/chatStore";
 import { currentDialog } from "@/lib/dialog";
+import { isComposing } from "@/lib/keyboard";
 import { useServers } from "@/lib/ServersContext";
 import { useOpenChat } from "@/lib/useOpenChat";
 import { documentTitle, hashRoute, isSheet } from "@/lib/webRoutes";
@@ -41,6 +42,7 @@ export function WebChrome() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       // In the terminal, Ctrl combinations are the program's (Ctrl+\ is
       // SIGQUIT); Cmd ones stay the page's.
       const inTerminal = e.target instanceof Element && !!e.target.closest(".xterm");

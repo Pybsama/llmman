@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
 
 import { ChatScreen } from "../ChatScreen";
 import { idleDictation } from "@/test/dictation";
@@ -196,6 +197,36 @@ describe("empty chat", () => {
 
 const field = () => screen.getByPlaceholderText(/Ask llmman|Describe a task/);
 const mode = (name: string) => screen.getByRole("radio", { name });
+
+describe("web composer", () => {
+  it.each([{ isComposing: true }, { isComposing: false, keyCode: 229 }])(
+    "leaves Enter to the input method during composition (%j)",
+    async (composition) => {
+      const os = Platform.OS;
+      Platform.OS = "web";
+      mockFocused = false; // No document for the paste and drop listeners.
+      try {
+        await render(<ChatScreen id="a" />);
+        await fireEvent.changeText(field(), "你好");
+        const preventDefault = jest.fn();
+        await fireEvent(field(), "keyPress", {
+          nativeEvent: { key: "Enter", ...composition },
+          preventDefault,
+        });
+        expect(preventDefault).not.toHaveBeenCalled();
+        expect(mockSend).not.toHaveBeenCalled();
+        expect(field().props.value).toBe("你好");
+
+        await fireEvent(field(), "keyPress", { nativeEvent: { key: "Enter" }, preventDefault });
+        expect(preventDefault).toHaveBeenCalledTimes(1);
+        expect(mockSend).toHaveBeenCalledTimes(1);
+        expect(field().props.value).toBe("");
+      } finally {
+        Platform.OS = os;
+      }
+    },
+  );
+});
 
 describe("Chat / Task toggle", () => {
   it("starts in Chat: the toggle says so and the bar is the usual one", async () => {

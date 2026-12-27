@@ -28,6 +28,7 @@ import { useWide } from "@/components/shell/Header";
 import { Notice } from "@/components/ui";
 import { alert } from "@/lib/alert";
 import { getConversationState, setEffort, setModel, useConversation } from "@/lib/chatStore";
+import { isComposing } from "@/lib/keyboard";
 import { KIND_LABELS, type MediaKind } from "@/lib/media";
 import { effortLabel, hostedName } from "@/lib/modelName";
 import { pickerAnchor, popoverFrame } from "@/lib/pickerAnchor";
@@ -214,6 +215,7 @@ export default function ModelPicker() {
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const onKey = (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       const { rows: all, focus: at } = latest.current;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();

@@ -13,6 +13,7 @@ import { searchConversations, type ChatHit } from "@/lib/chatSearch";
 import { groupChats } from "@/lib/chatGroups";
 import { useDaemon } from "@/lib/DaemonContext";
 import { listConversations, onConversationsChanged, type ConversationSummary } from "@/lib/conversations";
+import { isComposing } from "@/lib/keyboard";
 import { useModels } from "@/lib/ModelsContext";
 import { serverName, shortVersion } from "@/lib/serverName";
 import { useServers } from "@/lib/ServersContext";
@@ -84,6 +85,7 @@ export function DrawerContent({ state, navigation }: DrawerContentComponentProps
     const offToggle = onDrawerToggleRequest(() => navigation.toggleDrawer());
     if (Platform.OS !== "web" || typeof document === "undefined") return offToggle;
     const onKey = (e: KeyboardEvent) => {
+      if (isComposing(e)) return;
       if (e.key === "Escape") navigation.closeDrawer();
     };
     document.addEventListener("keydown", onKey);
